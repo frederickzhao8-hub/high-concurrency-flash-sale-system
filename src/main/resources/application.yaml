@@ -1,0 +1,58 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: pacific
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${PACIFIC_DB_URL:jdbc:mysql://127.0.0.1:3306/pacific?useSSL=false&serverTimezone=UTC}
+    username: ${PACIFIC_DB_USERNAME:root}
+    password: ${PACIFIC_DB_PASSWORD:001020}
+  redis:
+    host: ${PACIFIC_REDIS_HOST:localhost}
+    port: ${PACIFIC_REDIS_PORT:6379}
+    password: ${PACIFIC_REDIS_PASSWORD:001020}
+    lettuce:
+      pool:
+        max-active: 10
+        max-idle: 10
+        min-idle: 1
+        time-between-eviction-runs: 10s
+  kafka:
+    bootstrap-servers: ${PACIFIC_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+        acks: 1
+        linger.ms: 5
+    consumer:
+      group-id: ${PACIFIC_KAFKA_GROUP:pacific-order-consumer}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: latest
+      properties:
+        spring.json.trusted.packages: com.pacific.entity
+        spring.json.value.default.type: com.pacific.entity.VoucherOrder
+        spring.json.use.type.headers: false
+    listener:
+      ack-mode: record
+      missing-topics-fatal: false
+  jackson:
+    default-property-inclusion: non_null # JSON处理时忽略非空字段
+mybatis-plus:
+  type-aliases-package: com.pacific.entity # 别名扫描包
+logging:
+  level:
+    com.pacific: debug
+pacific:
+  seckill:
+    queue:
+      type: ${PACIFIC_SECKILL_QUEUE_TYPE:redis-stream}
+      stream:
+        name: stream.orders
+        group: g1
+      kafka:
+        topic: ${PACIFIC_KAFKA_TOPIC:voucher-orders}
+        group: ${PACIFIC_KAFKA_GROUP:pacific-order-consumer}

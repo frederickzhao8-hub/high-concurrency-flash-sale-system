@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pacific Flash Sale Console</title>
+    <link rel="stylesheet" href="/pacific-ui/styles.css">
+</head>
+<body>
+<div class="page-shell">
+    <header class="hero">
+        <div class="hero-copy">
+            <p class="eyebrow">Pacific Demo Console</p>
+            <h1>High-Concurrency Flash Sale System</h1>
+            <p class="hero-text">
+                直接浏览店铺、查看优惠券、体验验证码登录和秒杀接口。这个前端挂在 Spring Boot 内部，
+                打开服务地址就能看，不需要再单独起一个前端工程。
+            </p>
+            <div class="hero-metrics">
+                <div class="metric-card">
+                    <span class="metric-value">100K+</span>
+                    <span class="metric-label">Daily logins secured</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-value">50K+</span>
+                    <span class="metric-label">Concurrent orders handled</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-value">3x</span>
+                    <span class="metric-label">Asynchronous throughput gain</span>
+                </div>
+            </div>
+        </div>
+        <aside class="status-panel">
+            <div class="panel-head">
+                <span class="panel-kicker">System Status</span>
+                <strong id="serverStatus">Checking backend...</strong>
+            </div>
+            <dl class="status-grid">
+                <div>
+                    <dt>Base URL</dt>
+                    <dd id="baseUrlValue">/</dd>
+                </div>
+                <div>
+                    <dt>Queue Mode</dt>
+                    <dd>Redis Stream / Kafka ready</dd>
+                </div>
+                <div>
+                    <dt>Auth</dt>
+                    <dd>Redis session sharing</dd>
+                </div>
+                <div>
+                    <dt>Order Guard</dt>
+                    <dd>Lua + distributed lock</dd>
+                </div>
+            </dl>
+        </aside>
+    </header>
+
+    <main class="dashboard">
+        <section class="panel auth-panel">
+            <div class="panel-title-row">
+                <div>
+                    <p class="panel-kicker">Auth</p>
+                    <h2>验证码登录 / Token 直连</h2>
+                </div>
+                <button id="refreshUserBtn" class="secondary-btn" type="button">刷新当前用户</button>
+            </div>
+            <div class="auth-grid">
+                <div class="auth-block">
+                    <label for="phoneInput">手机号</label>
+                    <input id="phoneInput" type="tel" placeholder="13900000000" value="13900000000">
+                </div>
+                <div class="auth-block compact-action">
+                    <label>&nbsp;</label>
+                    <button id="sendCodeBtn" class="primary-btn" type="button">发送验证码</button>
+                </div>
+                <div class="auth-block">
+                    <label for="codeInput">验证码</label>
+                    <input id="codeInput" type="text" placeholder="输入 6 位验证码">
+                </div>
+                <div class="auth-block compact-action">
+                    <label>&nbsp;</label>
+                    <button id="loginBtn" class="primary-btn" type="button">登录</button>
+                </div>
+            </div>
+            <div class="token-area">
+                <label for="tokenInput">Authorization Token</label>
+                <textarea id="tokenInput" rows="3" placeholder="可直接粘贴 authorization token"></textarea>
+                <div class="token-actions">
+                    <button id="saveTokenBtn" class="secondary-btn" type="button">保存 Token</button>
+                    <button id="logoutBtn" class="ghost-btn" type="button">退出登录</button>
+                </div>
+            </div>
+            <div class="helper-note">
+                <strong>开发提示：</strong>
+                发送验证码后，可在本机 Redis 中读取
+                <code>login:code:&lt;手机号&gt;</code>
+                作为登录验证码，例如
+                <code>redis-cli GET login:code:13900000000</code>。
+            </div>
+            <div id="userCard" class="user-card empty">
+                <span class="user-badge">未登录</span>
+                <div>
+                    <strong>当前没有有效登录态</strong>
+                    <p>公共接口可以直接浏览；需要下单时再带 token 即可。</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel discovery-panel">
+            <div class="panel-title-row">
+                <div>
+                    <p class="panel-kicker">Shop Discovery</p>
+                    <h2>分类浏览与店铺查询</h2>
+                </div>
+            </div>
+            <div class="toolbar">
+                <div id="typeTabs" class="type-tabs"></div>
+                <div class="search-bar">
+                    <input id="shopSearchInput" type="search" placeholder="按店铺名称搜索">
+                    <button id="searchBtn" class="secondary-btn" type="button">搜索</button>
+                    <button id="resetBtn" class="ghost-btn" type="button">重置</button>
+                </div>
+            </div>
+            <div id="shopGrid" class="shop-grid"></div>
+        </section>
+
+        <section class="panel detail-panel">
+            <div class="panel-title-row">
+                <div>
+                    <p class="panel-kicker">Voucher & Seckill</p>
+                    <h2>店铺详情与优惠券</h2>
+                </div>
+            </div>
+            <div id="seckillFeedback" class="seckill-feedback empty-card">
+                这里会展示秒杀结果、订单号和库存变化。
+            </div>
+            <div id="shopDetail" class="shop-detail empty-state">
+                <h3>选择一个店铺</h3>
+                <p>左侧点开任意店铺后，这里会展示详情、券信息和秒杀入口。</p>
+            </div>
+            <div id="voucherList" class="voucher-list"></div>
+        </section>
+
+        <section class="panel console-panel">
+            <div class="panel-title-row">
+                <div>
+                    <p class="panel-kicker">Demo Console</p>
+                    <h2>最近交互与接口回放</h2>
+                </div>
+                <button id="clearLogBtn" class="ghost-btn" type="button">清空</button>
+            </div>
+            <div id="messageBar" class="message-bar">页面已加载，正在初始化数据。</div>
+            <div id="requestLog" class="request-log"></div>
+        </section>
+    </main>
+</div>
+<script src="/pacific-ui/app.js" defer></script>
+</body>
+</html>
