@@ -1,53 +1,83 @@
-# Pacific High-Concurrency Caching & Seckill System
+# Pacific
 
-Pacific 是一个围绕高并发缓存、秒杀下单、分布式锁、异步削峰和多实例部署打造的 Spring Boot 项目，适合用于简历展示 Redis、Kafka、Lua、Redisson 和 Nginx 的实战能力。
+Pacific is a Spring Boot service for flash sale order processing with Redis-based stock control, asynchronous order dispatch, distributed locking, and basic web UI support for local verification.
 
-## 项目亮点
+## Overview
 
-### 1. 高并发秒杀链路
-- Redis + Lua 在入口侧完成库存预扣减和一人一单校验，避免超卖和重复下单。
-- Redisson 分布式锁在订单消费侧做兜底串行化，保障同一用户消息重复投递时仍然幂等。
-- `tb_voucher_order` 增加 `(voucher_id, user_id)` 唯一索引，进一步从数据库层拦截重复订单。
+The service is designed around a high-concurrency seckill workflow:
 
-### 2. 异步下单与削峰
-- 默认使用 Redis Stream 作为异步订单队列，支持 Pending List 补偿消费。
-- 新增 Kafka 模式，可通过 `PACIFIC_SECKILL_QUEUE_TYPE=kafka` 切换到 Kafka 异步下单。
-- Kafka 模式下如果消息发送失败，会执行 Redis 回滚 Lua，释放预扣减库存并移除用户下单标记。
+- Redis and Lua are used at the request entry point for atomic stock reservation and duplicate-order checks.
+- Orders are processed asynchronously through Redis Stream by default, with optional Kafka support.
+- Redisson distributed locks and a database unique index are used to guarantee idempotency on the consumer side.
+- Redis is also used for login verification codes, session sharing, blacklist control, and token invalidation.
 
-### 3. 登录鉴权与安全控制
-- 登录验证码存入 Redis，实现多实例会话共享。
-- 验证码改为一次性消费，登录成功或失败后不会被重复利用，避免验证码重放。
-- 增加验证码发送限流、登录失败计数、手机号黑名单、 token 黑名单，支持退出登录后在多实例环境下立即失效。
+## Architecture
 
-### 4. 负载均衡与部署
-- 提供 Nginx 反向代理配置 [deploy/nginx/pacific.conf](deploy/nginx/pacific.conf)，支持多实例负载均衡、限流和上游故障剔除。
-- 图片上传目录改为可配置，默认落到 `data/nginx/html/pacific/imgs`，避免本地硬编码路径。
+Main request path:
 
-## 核心实现位置
+1. Client submits a seckill request.
+2. Redis Lua script validates stock and one-user-one-order constraints.
+3. The request is forwarded to an asynchronous queue.
+   - `redis-stream` is the default mode.
+   - `kafka` can be enabled through configuration.
+4. The consumer creates the order in MySQL.
+5. Redisson lock plus database unique index provide duplicate-order protection.
 
-- 秒杀下单服务：[VoucherOrderServiceImpl.java](src/main/java/com/pacific/service/impl/VoucherOrderServiceImpl.java)
-- Kafka 消费者：[KafkaVoucherOrderConsumer.java](src/main/java/com/pacific/mq/KafkaVoucherOrderConsumer.java)
-- 登录与黑名单控制：[UserServiceImpl.java](src/main/java/com/pacific/service/impl/UserServiceImpl.java)
-- Token 刷新与失效校验：[RefreshTokenInterceptor.java](src/main/java/com/pacific/interceptor/RefreshTokenInterceptor.java)
-- 项目启动类：[PacificApplication.java](src/main/java/com/pacific/PacificApplication.java)
-- 秒杀 Lua 脚本：
-  - [seckill.lua](src/main/resources/seckill.lua)
-  - [seckill_kafka.lua](src/main/resources/seckill_kafka.lua)
-  - [seckill_rollback.lua](src/main/resources/seckill_rollback.lua)
+Failure handling:
 
-## 运行方式
+- In Kafka mode, if message delivery fails after Redis reservation succeeds, a rollback Lua script restores the reserved stock and clears the user-order marker.
 
-### 1. 准备依赖
+## Technology Stack
+
+- Java
+- Spring Boot
+- MyBatis-Plus
+- MySQL
+- Redis
+- Lua
+- Redisson
+- Kafka
+- Nginx
+- Maven
+
+## Repository Layout
+
+```text
+.
+├── deploy/nginx/                  Nginx configuration
+├── src/main/java/com/pacific/     Application source code
+├── src/main/resources/            Spring configuration, mappers, Lua scripts
+├── src/main/resources/static/     Built-in demo UI
+├── pacific.sql                    Database schema and seed data
+└── pom.xml                        Maven project definition
+```
+
+## Core Components
+
+- Application entry: [src/main/java/com/pacific/PacificApplication.java](src/main/java/com/pacific/PacificApplication.java)
+- Order workflow: [src/main/java/com/pacific/service/impl/VoucherOrderServiceImpl.java](src/main/java/com/pacific/service/impl/VoucherOrderServiceImpl.java)
+- Kafka consumer: [src/main/java/com/pacific/mq/KafkaVoucherOrderConsumer.java](src/main/java/com/pacific/mq/KafkaVoucherOrderConsumer.java)
+- Login service: [src/main/java/com/pacific/service/impl/UserServiceImpl.java](src/main/java/com/pacific/service/impl/UserServiceImpl.java)
+- Token refresh interceptor: [src/main/java/com/pacific/interceptor/RefreshTokenInterceptor.java](src/main/java/com/pacific/interceptor/RefreshTokenInterceptor.java)
+- Redis Stream / Kafka queue config: [src/main/resources/application.yaml](src/main/resources/application.yaml)
+- Lua scripts:
+  - [src/main/resources/seckill.lua](src/main/resources/seckill.lua)
+  - [src/main/resources/seckill_kafka.lua](src/main/resources/seckill_kafka.lua)
+  - [src/main/resources/seckill_rollback.lua](src/main/resources/seckill_rollback.lua)
+
+## Requirements
+
+- Java 8 or later
+- Maven 3.8 or later
 - MySQL 8.x
-- Redis 6.x+
-- Kafka 3.x，可选；如果不启用 Kafka，可以直接使用默认的 Redis Stream 模式
+- Redis 6.x or later
+- Kafka 3.x if Kafka mode is enabled
 
-### 2. 初始化数据库
-执行 [pacific.sql](pacific.sql)
+## Configuration
 
-### 3. 配置环境变量
+The application uses environment variables for infrastructure configuration.
 
-常用环境变量如下：
+### Required for local development
 
 ```bash
 export PACIFIC_DB_URL='jdbc:mysql://127.0.0.1:3306/pacific?useSSL=false&serverTimezone=UTC'
@@ -59,7 +89,7 @@ export PACIFIC_REDIS_PASSWORD='001020'
 export PACIFIC_SECKILL_QUEUE_TYPE='redis-stream'
 ```
 
-如果要启用 Kafka：
+### Kafka mode
 
 ```bash
 export PACIFIC_SECKILL_QUEUE_TYPE='kafka'
@@ -68,19 +98,53 @@ export PACIFIC_KAFKA_TOPIC='voucher-orders'
 export PACIFIC_KAFKA_GROUP='pacific-order-consumer'
 ```
 
-如果要覆盖图片上传目录：
+### Optional
 
 ```bash
 export JAVA_TOOL_OPTIONS='-Dpacific.image-upload-dir=/absolute/path/to/nginx/html/pacific/imgs'
 ```
 
-### 4. 启动
+## Database Initialization
+
+Create the target database and run:
+
+```bash
+mysql -uroot pacific < pacific.sql
+```
+
+## Build
+
+```bash
+mvn -q -DskipTests compile
+```
+
+## Run
 
 ```bash
 mvn spring-boot:run
 ```
 
-多实例部署时分别修改端口启动，例如：
+Default local address:
+
+```text
+http://127.0.0.1:8081/
+```
+
+## Built-in Demo UI
+
+The repository includes a lightweight static UI served by Spring Boot. It can be used to:
+
+- send login verification codes
+- paste or save authorization tokens
+- browse shops and vouchers
+- trigger seckill requests
+- inspect recent request results
+
+This UI is intended for local verification only and is not a production frontend.
+
+## Multi-instance Setup
+
+Example local multi-instance startup:
 
 ```bash
 mvn spring-boot:run -Dspring-boot.run.arguments=--server.port=8081
@@ -88,25 +152,11 @@ mvn spring-boot:run -Dspring-boot.run.arguments=--server.port=8082
 mvn spring-boot:run -Dspring-boot.run.arguments=--server.port=8083
 ```
 
-然后加载 [deploy/nginx/pacific.conf](deploy/nginx/pacific.conf) 即可验证负载均衡与限流效果。
+You can then use [deploy/nginx/pacific.conf](deploy/nginx/pacific.conf) to place Nginx in front of the instances.
 
-## 简历映射
+## Operational Notes
 
-- `Nginx reverse proxy load balancing`
-  - [pacific.conf](deploy/nginx/pacific.conf) 中的 `upstream`、`least_conn`、`limit_req`
-- `Redis-based session sharing and blacklist control`
-  - [UserServiceImpl.java](src/main/java/com/pacific/service/impl/UserServiceImpl.java)
-  - [RefreshTokenInterceptor.java](src/main/java/com/pacific/interceptor/RefreshTokenInterceptor.java)
-- `Kafka asynchronous order placement and coupon seckill`
-  - [VoucherOrderServiceImpl.java](src/main/java/com/pacific/service/impl/VoucherOrderServiceImpl.java)
-  - [KafkaVoucherOrderConsumer.java](src/main/java/com/pacific/mq/KafkaVoucherOrderConsumer.java)
-- `Lua optimistic + distributed locking`
-  - [seckill.lua](src/main/resources/seckill.lua)
-  - [seckill_kafka.lua](src/main/resources/seckill_kafka.lua)
-  - [VoucherOrderServiceImpl.java](src/main/java/com/pacific/service/impl/VoucherOrderServiceImpl.java)
-
-## 补充说明
-
-- 代码包名、启动类、配置前缀、SQL 文件名和 Nginx 配置名已经统一切换为 `Pacific` / `pacific`。
-- 默认队列模式仍然是 Redis Stream，方便本地直接运行。
-- 如果切到 Kafka 模式，建议至少启动两个应用实例配合 Nginx 压测，更容易把高并发场景讲清楚。
+- The default queue mode is `redis-stream`.
+- Kafka mode is optional and is intended for queue decoupling and failure-compensation scenarios.
+- Order idempotency is enforced at both the application and database layers.
+- The project naming has been standardized to `Pacific` / `pacific` across package names, application names, SQL files, and Nginx configuration.
